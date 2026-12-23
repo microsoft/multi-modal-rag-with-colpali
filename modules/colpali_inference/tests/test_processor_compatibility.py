@@ -14,9 +14,10 @@ from unittest.mock import AsyncMock, patch
 
 import torch
 from colpali_engine.models import ColQwen3Processor
+from PIL import Image
+
 from colpali_inference.inference import ColPaliInference
 from colpali_inference.models import EmbedRequest
-from PIL import Image
 
 PROCESSOR_PATH = os.getenv("COLPALI_TEST_PROCESSOR_PATH", "")
 

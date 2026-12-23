@@ -16,14 +16,6 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 from azure.monitor.opentelemetry.exporter import AzureMonitorLogExporter
 from colpali_engine.compression.token_pooling import HierarchicalTokenPooler
-from colpali_inference.app import app
-from colpali_inference.download_model import download_model_from_hf
-from colpali_inference.inference import ColPaliInference
-from colpali_inference.models import EmbedRequest
-from colpali_inference.vllm_client import (
-    VLLMEmbeddingClient,
-    VLLMUpstreamError,
-)
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
@@ -37,6 +29,15 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
 from opentelemetry.trace import SpanKind
 from PIL import Image
 from transformers.generation.utils import GenerationMixin
+
+from colpali_inference.app import app
+from colpali_inference.download_model import download_model_from_hf
+from colpali_inference.inference import ColPaliInference
+from colpali_inference.models import EmbedRequest
+from colpali_inference.vllm_client import (
+    VLLMEmbeddingClient,
+    VLLMUpstreamError,
+)
 
 
 class PoolingCompatibilityTests(unittest.TestCase):

@@ -14,10 +14,11 @@ from unittest.mock import AsyncMock, Mock, patch
 import torch
 from colpali_engine.compression.token_pooling import HierarchicalTokenPooler
 from colpali_engine.models import ColQwen3Processor
-from colpali_inference.inference import ColPaliInference
-from colpali_inference.models import EmbedRequest
 from PIL import Image
 from transformers import Qwen2VLImageProcessorFast
+
+from colpali_inference.inference import ColPaliInference
+from colpali_inference.models import EmbedRequest
 
 
 def image_request(pooling_types):
