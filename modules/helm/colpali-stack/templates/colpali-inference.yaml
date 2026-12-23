@@ -58,6 +58,8 @@ spec:
         env:
         - name: MODEL_ID
           value: {{ .Values.colpaliInference.modelId | default "TomoroAI/tomoro-ai-colqwen3-embed-4b-awq" | quote }}
+        - name: MODEL_REVISION
+          value: {{ required "colpaliInference.modelRevision must be an immutable model commit" .Values.colpaliInference.modelRevision | quote }}
         - name: MODEL_DIRECTORY_PATH
           value: {{ .Values.colpaliInference.modelDirectoryPath | default "/mnt/models/offline" | quote }}
         - name: HF_HOME
@@ -92,6 +94,8 @@ spec:
         env:
         - name: MODEL_ID
           value: {{ .Values.colpaliInference.modelId | default "TomoroAI/tomoro-ai-colqwen3-embed-4b-awq" | quote }}
+        - name: MODEL_REVISION
+          value: {{ required "colpaliInference.modelRevision must be an immutable model commit" .Values.colpaliInference.modelRevision | quote }}
         - name: MODEL_DIRECTORY_PATH
           value: {{ .Values.colpaliInference.modelDirectoryPath | default "/mnt/models/offline" | quote }}
         - name: HF_HOME
@@ -132,6 +136,7 @@ spec:
         volumeMounts:
         - name: model-storage
           mountPath: /mnt/models
+          readOnly: true
         - name: image-shm
           mountPath: /shm
         - name: app-secrets-store
@@ -180,6 +185,8 @@ spec:
           value: {{ .Values.colpaliInference.modelId | default "TomoroAI/tomoro-ai-colqwen3-embed-4b-awq" | quote }}
         - name: MODEL_DIRECTORY_PATH
           value: {{ .Values.colpaliInference.modelDirectoryPath | default "/mnt/models/offline" | quote }}
+        - name: HF_HUB_OFFLINE
+          value: "1"
         - name: VLLM_MAX_MODEL_LEN
           value: {{ .Values.colpaliInference.vllm.maxModelLen | default "3072" | quote }}
         - name: VLLM_GPU_MEMORY_UTILIZATION
@@ -203,6 +210,7 @@ spec:
         volumeMounts:
         - name: model-storage
           mountPath: /mnt/models
+          readOnly: true
         - name: image-shm
           mountPath: /shm
         livenessProbe:

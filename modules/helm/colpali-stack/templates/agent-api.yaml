@@ -64,6 +64,9 @@ spec:
         - name: AZURE_TOKEN_CREDENTIALS
           value: "WorkloadIdentityCredential"
 
+        - name: DATA_STORAGE_ACCOUNT_NAME
+          value: {{ .Values.storageAccountName | quote }}
+
         # ColPali Inference endpoint (Kubernetes service)
         - name: COLPALI_INFERENCE_ENDPOINT
           value: "http://{{ include "colpali-stack.fullname" . }}-colpali-inference:{{ .Values.colpaliInference.service.port }}"

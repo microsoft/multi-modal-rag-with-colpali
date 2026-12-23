@@ -63,7 +63,8 @@ EXPOSE 8001
 #                               tokenizes images itself; vLLM cache is wasted)
 #   --scheduling-policy priority : honour `priority` field on /pooling calls
 #                               so text searches preempt indexing traffic
-#   --trust-remote-code       : ColQwen3 ships custom modeling code
+# vLLM provides ColQwen3 model/config classes and uses Qwen3VLProcessor;
+# checkpoint Python code is not required by the GPU sidecar.
 # Quantization is auto-detected from the checkpoint, not its "-awq" name:
 # this export uses AutoRound with GPTQ packing and an unquantized vision tower.
 # Do not force --quantization awq or enable CPU weight offloading.
@@ -85,5 +86,4 @@ ENTRYPOINT ["/bin/sh", "-c", "\
     --max-num-seqs 16 \
     --mm-processor-cache-gb 0 \
     --scheduling-policy priority \
-    --trust-remote-code \
 "]

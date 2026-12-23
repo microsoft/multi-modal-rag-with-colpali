@@ -8,6 +8,11 @@ A containerized chat interface for document Q&A using Azure OpenAI and ColPali-b
 
 For local development, set `AZURE_TOKEN_CREDENTIALS=dev` before starting the agent.
 The Helm deployment configures `AZURE_TOKEN_CREDENTIALS=WorkloadIdentityCredential`.
+Set `DATA_STORAGE_ACCOUNT_NAME` to the indexer's Azure storage account for image
+fetching; Helm supplies `storageAccountName`. Page-image URLs must use HTTPS and
+that exact account's `blob.core.windows.net` origin, without credentials, explicit
+ports, query strings or fragments. The storage client always uses the configured
+origin, never an origin supplied by an indexed document.
 
 ## Development
 

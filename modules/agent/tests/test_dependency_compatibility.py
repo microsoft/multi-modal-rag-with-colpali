@@ -71,6 +71,7 @@ class FrameworkCompatibilityTests(unittest.IsolatedAsyncioTestCase):
         environment = {
             "AI_FOUNDRY_OPEN_AI_ENDPOINT": "https://example.invalid",
             "COLPALI_INFERENCE_ENDPOINT": "https://example.invalid",
+            "DATA_STORAGE_ACCOUNT_NAME": "examplestorage",
             "AZURE_OPENAI_API_KEY": "test-only",
             "AZURE_OPENAI_API_VERSION": "2024-10-21",
             "AZURE_CLIENT_ID": "",

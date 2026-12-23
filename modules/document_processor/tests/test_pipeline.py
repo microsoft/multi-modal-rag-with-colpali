@@ -103,12 +103,17 @@ async def test_changed_pages_only_and_no_reupsert_of_unchanged(processor):
     )
 
 
-async def test_force_and_configuration_changes_reembed(processor):
+async def test_force_and_configuration_changes_reembed(processor, monkeypatch):
     content = pdf("one", "two")
     assert (await process(processor, content)).success
     result = await process(processor, content, force_reindex=True)
     assert result.success and result.skipped_pages == 0
-    processor.fingerprint = "changed-render-or-model-configuration"
+    monkeypatch.setenv("MODEL_REVISION", "1" * 40)
+    restarted = DocumentProcessor(require_service_bus=False)
+    try:
+        processor.fingerprint = restarted.fingerprint
+    finally:
+        await restarted.close()
     result = await process(processor, content)
     assert result.success and result.skipped_pages == 0
 

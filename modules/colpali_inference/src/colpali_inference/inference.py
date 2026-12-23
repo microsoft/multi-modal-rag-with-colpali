@@ -24,9 +24,10 @@ from typing import Any, Dict, List, Optional, Tuple, cast
 
 import torch
 from colpali_engine.compression.token_pooling import HierarchicalTokenPooler
+from colpali_engine.models import ColQwen3Processor
 from PIL import Image
-from transformers import AutoProcessor
 
+from .download_model import _get_target_dir, _needs_download, get_model_revision
 from .models import EmbedRequest, EmbedResponse, PoolingType
 from .setup_logging import trace_operation
 from .vllm_client import VLLMEmbeddingClient, get_client
@@ -38,7 +39,7 @@ class ColPaliInference:
     """
     ColVision model inference handler for embedding generation.
 
-    Loads only the HF processor (CPU) for tokenization + patch grid
+    Loads the packaged ColQwen3 processor (CPU) for tokenization + patch grid
     computation, and the colpali_engine HierarchicalTokenPooler. Forward
     passes are delegated to the vLLM sidecar via VLLMEmbeddingClient.
     """
@@ -68,12 +69,16 @@ class ColPaliInference:
                 "MODEL_DIRECTORY_PATH is required — the shim loads the processor "
                 "from the shared PVC populated by the init container."
             )
-        model_name = self.model_id.split("/")[-1]
-        model_path = os.path.join(model_directory_path, model_name)
+        model_path = _get_target_dir(model_directory_path, self.model_id)
         if not os.path.isdir(model_path):
             raise FileNotFoundError(
                 f"Processor not found at {model_path}. "
                 "Ensure the init container has downloaded the model snapshot."
+            )
+        if _needs_download(model_path, self.model_id, get_model_revision()):
+            raise RuntimeError(
+                "Processor snapshot does not match MODEL_ID and MODEL_REVISION. "
+                "Run the model downloader before loading processor data."
             )
         logger.info("Using PVC processor path: %s", model_path)
         return model_path
@@ -87,11 +92,11 @@ class ColPaliInference:
         logger.info("Initializing ColQwen3 processor (CPU-only)")
         cached_path = self._get_cached_model_path()
 
-        logger.info("Loading processor using AutoProcessor")
-        self.processor = AutoProcessor.from_pretrained(
+        logger.info("Loading packaged ColQwen3Processor with local checkpoint data")
+        self.processor = ColQwen3Processor.from_pretrained(
             cached_path,
             local_files_only=True,
-            trust_remote_code=True,
+            trust_remote_code=False,
         )
         self._configure_image_cap()
 
@@ -206,16 +211,13 @@ class ColPaliInference:
         with self._tokenizer_lock:
             if self.processor is None:
                 raise RuntimeError("Processor must be initialized")
-            return self.processor.process_texts(texts)
+            return self.processor.process_queries([text.strip() for text in texts])
 
     def _tokenize_image_prompt(self, image_token_count: int) -> List[int]:
         with self._tokenizer_lock:
             if self.processor is None:
                 raise RuntimeError("Processor must be initialized")
-            prompt = (
-                self.processor.visual_prompt_prefix
-                + self.processor.visual_prompt_suffix
-            ).replace(
+            prompt = self.processor.visual_prompt_prefix.replace(
                 self.processor.image_token,
                 self.processor.image_token * image_token_count,
             )

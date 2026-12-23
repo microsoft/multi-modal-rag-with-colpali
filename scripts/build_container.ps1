@@ -4,10 +4,10 @@
 
 param(
     [Parameter(Mandatory)][string]$ServiceName,
-    [Parameter(Mandatory)][string]$ImageName,
+    [Parameter(Mandatory)][ValidatePattern('^[a-z0-9]+(?:[._/-][a-z0-9]+)*$')][string]$ImageName,
     [Parameter(Mandatory)][string]$Directory,
-    [string]$Dockerfile = "Dockerfile",
-    [Parameter(Mandatory)][string]$EnvVarName
+    [ValidatePattern('^[A-Za-z0-9_./\\-]+$')][string]$Dockerfile = "Dockerfile",
+    [Parameter(Mandatory)][ValidatePattern('^[A-Z_][A-Z0-9_]*$')][string]$EnvVarName
 )
 
 $ErrorActionPreference = "Stop"
@@ -21,8 +21,15 @@ Get-Content $EnvFile | ForEach-Object { if ($_ -match '^([^#][^=]*?)=(.*)$') { $
 
 $acrName = $envVars['ACR_NAME']
 if (-not $acrName) { throw "ACR_NAME not found in .env" }
+if ($acrName -cnotmatch '^[A-Za-z0-9]{5,50}$') {
+    throw "ACR_NAME must contain 5-50 alphanumeric characters"
+}
 
-$imageTag = try { git rev-parse --short HEAD 2>$null } catch { Get-Date -Format "yyyyMMdd-HHmmss" }
+$imageTag = git rev-parse --short HEAD
+if ($LASTEXITCODE -ne 0) { throw "Failed to resolve the image commit tag" }
+if ($imageTag -cnotmatch '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$') {
+    throw "Invalid container image tag"
+}
 
 Push-Location "$PSScriptRoot\..\$Directory"
 try {

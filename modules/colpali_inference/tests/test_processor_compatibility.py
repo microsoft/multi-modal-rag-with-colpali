@@ -4,17 +4,19 @@
 import asyncio
 import base64
 import os
+import shutil
+import tempfile
 import unittest
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import torch
-from PIL import Image
-from transformers import AutoProcessor
-
+from colpali_engine.models import ColQwen3Processor
 from colpali_inference.inference import ColPaliInference
 from colpali_inference.models import EmbedRequest
+from PIL import Image
 
 PROCESSOR_PATH = os.getenv("COLPALI_TEST_PROCESSOR_PATH", "")
 
@@ -24,12 +26,53 @@ PROCESSOR_PATH = os.getenv("COLPALI_TEST_PROCESSOR_PATH", "")
     "Set COLPALI_TEST_PROCESSOR_PATH to a trusted local processor snapshot",
 )
 class ProcessorCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    def test_local_checkpoint_python_is_never_loaded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            snapshot = Path(directory, "processor")
+            shutil.copytree(
+                PROCESSOR_PATH,
+                snapshot,
+                ignore=shutil.ignore_patterns(
+                    "*.safetensors", "*.bin", "*.pt", "*.pth", ".cache"
+                ),
+            )
+            (snapshot / "processing_colqwen3.py").write_text(
+                "raise AssertionError('Checkpoint Python must not be executed')\n",
+                encoding="utf-8",
+            )
+            with (
+                patch.object(
+                    ColPaliInference,
+                    "_get_cached_model_path",
+                    return_value=str(snapshot),
+                ),
+                patch(
+                    "transformers.dynamic_module_utils.get_cached_module_file",
+                    side_effect=AssertionError("Dynamic module loading is forbidden"),
+                ),
+            ):
+                inference = ColPaliInference()
+                inference.initialize()
+                self.assertIsInstance(inference.processor, ColQwen3Processor)
+                batch = inference._tokenize_texts(["  query \n"])
+                expected = inference.processor.tokenizer.encode(
+                    "query" + inference.processor.tokenizer.pad_token * 10
+                )
+                self.assertEqual(
+                    batch["input_ids"][0][batch["attention_mask"][0].bool()].tolist(),
+                    expected,
+                )
+
     async def test_mixed_requests_preserve_reference_processor_token_sequences(self):
-        processor = AutoProcessor.from_pretrained(
-            PROCESSOR_PATH, local_files_only=True, trust_remote_code=True
+        processor = ColQwen3Processor.from_pretrained(
+            PROCESSOR_PATH, local_files_only=True, trust_remote_code=False
         )
-        texts = ["Revenue", "What is the total revenue in this document?"]
-        reference = processor.process_texts(texts)
+        texts = ["  Revenue \n", "What is the total revenue in this document?"]
+        reference = processor.tokenizer(
+            [text.strip() + processor.tokenizer.pad_token * 10 for text in texts],
+            padding="longest",
+            return_tensors="pt",
+        )
         expected_queries = [
             ids[mask.bool()].tolist()
             for ids, mask in zip(reference["input_ids"], reference["attention_mask"])

@@ -179,6 +179,8 @@ colpaliInference:
   # W4A16 text weights; vision encoder stays unquantized. vLLM auto-detects
   # the checkpoint's AutoRound/GPTQ format despite its "-awq" repository name.
   modelId: "TomoroAI/tomoro-ai-colqwen3-embed-4b-awq"
+  # Keep weights and tokenizer/configuration data reproducible.
+  modelRevision: "309474f5f30f6d8631457680ec640557fe8ad573"
   # Shared by shim, vLLM, and the indexer's processing fingerprint.
   maxImagePixels: 4194304
   modelDirectoryPath: "/mnt/models/offline"

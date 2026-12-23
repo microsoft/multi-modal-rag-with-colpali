@@ -95,6 +95,7 @@ class DocumentProcessor:
             "page_reuse": 2,
             "revision": os.getenv("INDEXING_REVISION", "1"),
             "model": os.getenv("MODEL_ID", "TomoroAI/tomoro-ai-colqwen3-embed-4b-awq"),
+            "model_revision": os.getenv("MODEL_REVISION", ""),
             "dimension": self.qdrant_index.dimension,
             "storage_dpi": self.pdf_image_dpi,
             "embedding_dpi": self.colpali_client.embedding_dpi,
