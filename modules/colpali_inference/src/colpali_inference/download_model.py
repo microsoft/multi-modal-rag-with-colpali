@@ -11,14 +11,17 @@ vLLM sidecar serves from and the shim processor loads from.
 Required env vars:
     MODEL_DIRECTORY_PATH - PVC mount point (e.g. /mnt/models/offline)
     MODEL_ID             - HuggingFace model ID (e.g. TomoroAI/tomoro-ai-colqwen3-embed-4b-awq)
+    MODEL_REVISION       - Immutable HuggingFace commit (40 hex characters)
 """
 
 import json
 import logging
 import os
+import re
 import shutil
 
 from huggingface_hub import snapshot_download
+from huggingface_hub.utils import validate_repo_id
 
 logger = logging.getLogger(__name__)
 
@@ -41,15 +44,14 @@ def _patch_config_for_vllm(target_dir: str) -> None:
     """
     config_path = os.path.join(target_dir, "config.json")
     if not os.path.isfile(config_path):
-        logger.warning("config.json not found at %s — skipping vLLM patch", config_path)
-        return
+        raise FileNotFoundError(f"config.json not found at {config_path}")
 
     try:
         with open(config_path, "r") as f:
             cfg = json.load(f)
     except (OSError, json.JSONDecodeError) as e:
         logger.error("Failed to read config.json for patching: %s", e)
-        return
+        raise
 
     if cfg.get("tie_word_embeddings") is True:
         logger.info("config.json already has top-level tie_word_embeddings=true")
@@ -76,34 +78,37 @@ def _model_name_from_id(model_id: str) -> str:
 
 def _get_target_dir(model_directory_path: str, model_id: str) -> str:
     """Compute the local target directory for a given model."""
+    validate_repo_id(model_id)
     return os.path.join(model_directory_path, _model_name_from_id(model_id))
 
 
-def _needs_download(target_dir: str, model_id: str) -> bool:
-    """Return True if the snapshot is missing or doesn't match ``MODEL_ID``."""
+def get_model_revision() -> str:
+    revision = os.environ.get("MODEL_REVISION", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("MODEL_REVISION must be a 40-character commit SHA")
+    return revision
+
+
+def _needs_download(target_dir: str, model_id: str, revision: str) -> bool:
+    """Return True unless the completed snapshot matches the model and revision."""
     marker_path = os.path.join(target_dir, MARKER_FILENAME)
     if not os.path.isfile(marker_path):
         return True
     try:
         with open(marker_path, "r") as f:
-            stored_model_id = f.read().strip()
-        if stored_model_id != model_id:
-            logger.info(
-                "Model ID changed: marker has '%s', current is '%s'",
-                stored_model_id,
-                model_id,
-            )
-            return True
-    except OSError:
+            identity = json.load(f)
+        return identity != {"model_id": model_id, "revision": revision}
+    except OSError, ValueError:
         return True
-    return False
 
 
-def _write_marker(target_dir: str, model_id: str) -> None:
-    """Write the completion marker with the current model ID."""
+def _write_marker(target_dir: str, model_id: str, revision: str) -> None:
+    """Publish the identity only after download and config patching succeed."""
     marker_path = os.path.join(target_dir, MARKER_FILENAME)
-    with open(marker_path, "w") as f:
-        f.write(model_id)
+    tmp_path = marker_path + ".tmp"
+    with open(tmp_path, "w") as f:
+        json.dump({"model_id": model_id, "revision": revision}, f)
+    os.replace(tmp_path, marker_path)
 
 
 def download_model_from_hf() -> str:
@@ -122,12 +127,14 @@ def download_model_from_hf() -> str:
             "MODEL_DIRECTORY_PATH must be set (PVC mount point for model weights)"
         )
 
+    revision = get_model_revision()
     target_dir = _get_target_dir(model_directory_path, model_id)
 
     logger.info("Model ID:      %s", model_id)
+    logger.info("Revision:      %s", revision)
     logger.info("Target dir:    %s", target_dir)
 
-    if not _needs_download(target_dir, model_id):
+    if not _needs_download(target_dir, model_id, revision):
         logger.info("Model already present at %s — skipping download", target_dir)
         # Always apply vLLM config patch — idempotent, and ensures existing
         # PVCs get the fix without forcing a re-download.
@@ -142,15 +149,17 @@ def download_model_from_hf() -> str:
     logger.info("Downloading %s from HuggingFace Hub...", model_id)
     snapshot_download(
         repo_id=model_id,
+        revision=revision,
         repo_type="model",
         local_dir=target_dir,
+        ignore_patterns=["*.py"],
     )
     logger.info("HuggingFace download complete")
 
-    _write_marker(target_dir, model_id)
-    logger.info("Marker written to %s", target_dir)
-
     # Apply vLLM config patch before vLLM tries to load the snapshot.
     _patch_config_for_vllm(target_dir)
+
+    _write_marker(target_dir, model_id, revision)
+    logger.info("Marker written to %s", target_dir)
 
     return target_dir

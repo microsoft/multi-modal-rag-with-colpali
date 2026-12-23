@@ -79,6 +79,16 @@ For an isolated Helm deployment, pass a separate configuration file and kubeconf
 Only the specified environment file and kubeconfig are updated. Without these
 options, the script retains its repository `.env` and default kubeconfig behavior.
 Helm dependencies are restored from the chart lockfile.
+Configuration values are serialized into a temporary JSON values file and passed
+with `--values`; commas and quotes cannot introduce additional Helm assignments.
+The file is removed after Helm exits, including on failure.
+Resource-group names passed to Azure CLI are limited to letters, digits,
+underscores, dots and hyphens; cluster names also reject shell metacharacters.
+
+The build script validates registry names, repository names, Dockerfile paths and
+generated tags before passing them to Azure CLI. Dockerfile paths use letters,
+digits, underscores, dots, slashes and hyphens; shell metacharacters and spaces
+are rejected, including when Azure CLI uses its Windows batch launcher.
 
 For batching, concurrency, DPI, model limits, and GPU memory settings, use the
 [Helm tuning guide](../modules/helm/colpali-stack/README.md#indexing-and-inference-tuning).

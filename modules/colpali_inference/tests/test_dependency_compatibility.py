@@ -91,22 +91,52 @@ class PoolingCompatibilityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             model_path = Path(directory, "model")
             model_path.mkdir()
+            revision = "309474f5f30f6d8631457680ec640557fe8ad573"
+            (model_path / ".download_complete").write_text(
+                json.dumps({"model_id": "owner/model", "revision": revision})
+            )
             with (
-                patch.dict(os.environ, {"MODEL_DIRECTORY_PATH": directory}),
+                patch.dict(
+                    os.environ,
+                    {"MODEL_DIRECTORY_PATH": directory, "MODEL_REVISION": revision},
+                ),
                 patch(
-                    "colpali_inference.inference.AutoProcessor.from_pretrained"
+                    "colpali_inference.inference.ColQwen3Processor.from_pretrained"
                 ) as load,
             ):
                 handler = ColPaliInference(model_id="owner/model")
                 handler.initialize()
                 handler.initialize()
                 load.assert_called_once_with(
-                    str(model_path), local_files_only=True, trust_remote_code=True
+                    str(model_path), local_files_only=True, trust_remote_code=False
                 )
                 self.assertTrue(handler.is_initialized)
                 self.assertIsInstance(
                     handler.hierarchical_pooler, HierarchicalTokenPooler
                 )
+
+    def test_mismatched_processor_revision_never_loads_checkpoint_data(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model_path = Path(directory, "model")
+            model_path.mkdir()
+            (model_path / ".download_complete").write_text(
+                json.dumps({"model_id": "owner/model", "revision": "0" * 40})
+            )
+            with (
+                patch.dict(
+                    os.environ,
+                    {
+                        "MODEL_DIRECTORY_PATH": directory,
+                        "MODEL_REVISION": "1" * 40,
+                    },
+                ),
+                patch(
+                    "colpali_inference.inference.ColQwen3Processor.from_pretrained"
+                ) as load,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "snapshot does not match"):
+                    ColPaliInference(model_id="owner/model").initialize()
+            load.assert_not_called()
 
     @unittest.skipUnless(
         os.getenv("COLPALI_TEST_MODEL_DIRECTORY"),
@@ -150,8 +180,10 @@ class DownloadCompatibilityTests(unittest.TestCase):
                     kwargs,
                     {
                         "repo_id": "owner/model",
+                        "revision": "1" * 40,
                         "repo_type": "model",
                         "local_dir": str(target),
+                        "ignore_patterns": ["*.py"],
                     },
                 )
                 (target / "config.json").write_text(
@@ -162,7 +194,11 @@ class DownloadCompatibilityTests(unittest.TestCase):
             with (
                 patch.dict(
                     os.environ,
-                    {"MODEL_DIRECTORY_PATH": directory, "MODEL_ID": "owner/model"},
+                    {
+                        "MODEL_DIRECTORY_PATH": directory,
+                        "MODEL_ID": "owner/model",
+                        "MODEL_REVISION": "1" * 40,
+                    },
                 ),
                 patch(
                     "colpali_inference.download_model.snapshot_download",
@@ -172,7 +208,10 @@ class DownloadCompatibilityTests(unittest.TestCase):
                 self.assertEqual(download_model_from_hf(), str(target))
                 self.assertEqual(download_model_from_hf(), str(target))
                 download.assert_called_once()
-            self.assertEqual((target / ".download_complete").read_text(), "owner/model")
+            self.assertEqual(
+                json.loads((target / ".download_complete").read_text()),
+                {"model_id": "owner/model", "revision": "1" * 40},
+            )
             self.assertTrue(
                 json.loads((target / "config.json").read_text())["tie_word_embeddings"]
             )
@@ -294,7 +333,14 @@ class HTTPCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                     ):
                         handler.initialize()
                     queries = ["short", "a substantially longer retrieval query"]
-                    batch = handler.processor.process_texts(queries)
+                    batch = handler.processor.tokenizer(
+                        [
+                            query.strip() + handler.processor.tokenizer.pad_token * 10
+                            for query in queries
+                        ],
+                        padding="longest",
+                        return_tensors="pt",
+                    )
                     expected_ids = [
                         ids[mask.bool()].tolist()
                         for ids, mask in zip(

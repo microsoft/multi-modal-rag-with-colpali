@@ -46,6 +46,13 @@ Get-Content $EnvFile | ForEach-Object { if ($_ -match '^([^=]+)=(.*)$') { $env[$
     if (-not $env[$_]) { throw "Missing required config: $_" }
 }
 
+if ($env['RESOURCE_GROUP'] -cnotmatch '^[A-Za-z0-9_.-]{1,90}$') {
+      throw "RESOURCE_GROUP must use only letters, digits, underscores, dots and hyphens"
+}
+if ($env['AKS_CLUSTER_NAME'] -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$') {
+      throw "AKS_CLUSTER_NAME must be a valid cluster name without shell metacharacters"
+}
+
 Write-Host "Deploying to $($env['AKS_CLUSTER_NAME'])..."
 az aks get-credentials --resource-group $env['RESOURCE_GROUP'] --name $env['AKS_CLUSTER_NAME'] --overwrite-existing @subscriptionArgs @credentialArgs
 if ($LASTEXITCODE -ne 0) { throw "Failed to get AKS credentials" }
@@ -56,35 +63,54 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Failed to restore Helm dependencies" }
 } finally { Pop-Location }
 
-$ingressEnabled = if ($LocalAccess) { "true" } else { "false" }
+$values = @{
+    acrServer = $env['ACR_LOGIN_SERVER']
+    aksIdentityClientId = $env['WORKLOAD_IDENTITY_CLIENT_ID']
+    aksKubeletIdentityClientId = $env['AKS_KUBELET_IDENTITY_CLIENT_ID']
+    tenantId = $env['TENANT_ID']
+    storageAccountName = $env['DATA_STORAGE_ACCOUNT_NAME']
+    serviceBusNamespace = $env['SERVICE_BUS_NAMESPACE_NAME']
+    serviceBusQueueName = $env['SERVICE_BUS_QUEUE_NAME']
+    documentProcessor = @{
+        imageTag = $(if ($env['DOCUMENT_PROCESSOR_IMAGE_TAG']) { $env['DOCUMENT_PROCESSOR_IMAGE_TAG'] } else { 'latest' })
+    }
+    colpaliInference = @{
+        imageTag = $(if ($env['COLPALI_INFERENCE_IMAGE_TAG']) { $env['COLPALI_INFERENCE_IMAGE_TAG'] } else { 'latest' })
+        vllm = @{
+            imageTag = $(if ($env['COLPALI_INFERENCE_VLLM_IMAGE_TAG']) { $env['COLPALI_INFERENCE_VLLM_IMAGE_TAG'] } else { 'latest' })
+        }
+    }
+    agentApi = @{
+        enabled = $true
+        imageTag = $(if ($env['AGENT_API_IMAGE_TAG']) { $env['AGENT_API_IMAGE_TAG'] } else { 'latest' })
+    }
+    aiFoundryOpenAiEndpoint = $env['AI_FOUNDRY_OPEN_AI_ENDPOINT']
+    modelName = $env['MODEL_NAME']
+    agentUi = @{
+        enabled = $true
+        imageTag = $(if ($env['AGENT_UI_IMAGE_TAG']) { $env['AGENT_UI_IMAGE_TAG'] } else { 'latest' })
+    }
+    keyVault = @{
+        name = $env['KEY_VAULT_NAME']
+        qdrantApiKeySecretName = $env['QDRANT_API_KEY_SECRET_NAME']
+        qdrantReadOnlyApiKeySecretName = $env['QDRANT_READ_ONLY_API_KEY_SECRET_NAME']
+        applicationInsightsConnectionStringSecretName = $env['APPLICATION_INSIGHTS_CONNECTION_STRING_SECRET_NAME']
+    }
+    'ingress-nginx-agent-ui' = @{ enabled = $true }
+    'ingress-nginx-colpali' = @{ enabled = [bool]$LocalAccess }
+    'ingress-nginx-qdrant' = @{ enabled = [bool]$LocalAccess }
+}
 
-helm upgrade --install colpali-stack "./modules/helm/colpali-stack" `
-    --namespace colpali-stack --create-namespace `
-    --set acrServer="$($env['ACR_LOGIN_SERVER'])" `
-    --set aksIdentityClientId="$($env['WORKLOAD_IDENTITY_CLIENT_ID'])" `
-    --set aksKubeletIdentityClientId="$($env['AKS_KUBELET_IDENTITY_CLIENT_ID'])" `
-    --set tenantId="$($env['TENANT_ID'])" `
-    --set storageAccountName="$($env['DATA_STORAGE_ACCOUNT_NAME'])" `
-    --set serviceBusNamespace="$($env['SERVICE_BUS_NAMESPACE_NAME'])" `
-    --set serviceBusQueueName="$($env['SERVICE_BUS_QUEUE_NAME'])" `
-    --set documentProcessor.imageTag="$(if ($env['DOCUMENT_PROCESSOR_IMAGE_TAG']) { $env['DOCUMENT_PROCESSOR_IMAGE_TAG'] } else { 'latest' })" `
-    --set colpaliInference.imageTag="$(if ($env['COLPALI_INFERENCE_IMAGE_TAG']) { $env['COLPALI_INFERENCE_IMAGE_TAG'] } else { 'latest' })" `
-    --set colpaliInference.vllm.imageTag="$(if ($env['COLPALI_INFERENCE_VLLM_IMAGE_TAG']) { $env['COLPALI_INFERENCE_VLLM_IMAGE_TAG'] } else { 'latest' })" `
-    --set agentApi.enabled=true --set agentApi.imageTag="$(if ($env['AGENT_API_IMAGE_TAG']) { $env['AGENT_API_IMAGE_TAG'] } else { 'latest' })" `
-    --set aiFoundryOpenAiEndpoint="$($env['AI_FOUNDRY_OPEN_AI_ENDPOINT'])" `
-    --set modelName="$($env['MODEL_NAME'])" `
-    --set agentUi.enabled=true --set agentUi.imageTag="$(if ($env['AGENT_UI_IMAGE_TAG']) { $env['AGENT_UI_IMAGE_TAG'] } else { 'latest' })" `
-    --set keyVault.name="$($env['KEY_VAULT_NAME'])" `
-    --set keyVault.qdrantApiKeySecretName="$($env['QDRANT_API_KEY_SECRET_NAME'])" `
-    --set keyVault.qdrantReadOnlyApiKeySecretName="$($env['QDRANT_READ_ONLY_API_KEY_SECRET_NAME'])" `
-    --set keyVault.applicationInsightsConnectionStringSecretName="$($env['APPLICATION_INSIGHTS_CONNECTION_STRING_SECRET_NAME'])" `
-    --set ingress-nginx-agent-ui.enabled=true `
-    --set ingress-nginx-colpali.enabled=$ingressEnabled `
-    --set ingress-nginx-qdrant.enabled=$ingressEnabled `
-    @kubeArgs `
-    --wait --timeout 30m
-
-if ($LASTEXITCODE -ne 0) { throw "Helm deployment failed" }
+$valuesFile = [IO.Path]::GetTempFileName()
+try {
+    $values | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $valuesFile -Encoding utf8
+    helm upgrade --install colpali-stack "./modules/helm/colpali-stack" `
+        --namespace colpali-stack --create-namespace `
+        --values $valuesFile @kubeArgs --wait --timeout 30m
+    if ($LASTEXITCODE -ne 0) { throw "Helm deployment failed" }
+} finally {
+    Remove-Item -LiteralPath $valuesFile
+}
 
 Write-Host "Deployment complete. Checking status..."
 kubectl @kubeArgs get pods -n colpali-stack

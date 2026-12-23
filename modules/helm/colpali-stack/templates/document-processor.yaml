@@ -96,6 +96,8 @@ spec:
           value: {{ .Values.qdrantCollectionName | default "colpali-documents" | quote }}
         - name: MODEL_ID
           value: {{ .Values.colpaliInference.modelId | quote }}
+        - name: MODEL_REVISION
+          value: {{ required "colpaliInference.modelRevision must be an immutable model commit" .Values.colpaliInference.modelRevision | quote }}
         - name: COLPALI_EMBEDDING_DIMENSION
           value: {{ .Values.documentProcessor.processing.embeddingDimension | default 320 | quote }}
         - name: COLPALI_STORAGE_DPI

@@ -71,7 +71,9 @@ The chart uses Helm dependencies defined in `Chart.yaml`:
 - `qdrant` from https://qdrant.github.io/qdrant-helm
 - `ingress-nginx` from https://kubernetes.github.io/ingress-nginx
 
-Values are passed from the deployment script via `--set` parameters.
+The deployment script passes configuration as a temporary JSON values file,
+preserving strings literally rather than interpreting Helm `--set` syntax.
+It removes the file on success or failure.
 
 ### Indexing and inference tuning
 
@@ -83,6 +85,8 @@ script's `.env` does not automatically change a running pod.
 | Chart value | Application environment | Default |
 |---|---|---|
 | `qdrantCollectionName` | `QDRANT_COLLECTION_NAME` in processor and agent | `colpali-documents` |
+| `storageAccountName` | `DATA_STORAGE_ACCOUNT_NAME` in processor and agent | Required deployment storage account |
+| `colpaliInference.modelRevision` | `MODEL_REVISION` in downloader, shim and processor fingerprint | `309474f5f30f6d8631457680ec640557fe8ad573` |
 | `documentProcessor.replicaCount` | Kubernetes replica count | 2 |
 | `documentProcessor.processing.documentMaxConcurrent` | `DOCUMENT_MAX_CONCURRENT` | 3 per process |
 | `documentProcessor.processing.colpaliMaxConcurrent` | `COLPALI_MAX_CONCURRENT` | 5 per process |

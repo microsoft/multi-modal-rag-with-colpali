@@ -47,6 +47,7 @@ class DeploymentContractTests(unittest.TestCase):
                     text=True,
                     timeout=30,
                 ).splitlines()
+                self.assertNotIn("--trust-remote-code", args)
                 settings = json.loads(args[args.index("--mm-processor-kwargs") + 1])
                 self.assertEqual(
                     float(args[args.index("--cpu-offload-gb") + 1]),

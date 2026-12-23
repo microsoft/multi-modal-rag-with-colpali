@@ -17,8 +17,7 @@ dependencies = [
     # only tokenizes and runs pooling math on CPU).
     "torch==2.13.0",
     "transformers>=5.17.0,<5.20.0",
-    # colpali-engine is kept solely for HierarchicalTokenPooler. No model
-    # loading from this package any more.
+    # CPU processor/tokenizer helpers and HierarchicalTokenPooler; no model weights.
     "colpali-engine==0.3.18",
     "pillow>=13.0.0",
     "numpy==2.3.4",

@@ -145,6 +145,7 @@ Azure credentials honor `AZURE_TOKEN_CREDENTIALS`; Helm selects
 | `QDRANT_COLLECTION_NAME` | `colpali-documents` | Explicit collection, shared with retrieval |
 | `COLPALI_EMBEDDING_DIMENSION` | 320 | Must match the configured inference model |
 | `MODEL_ID` | `TomoroAI/tomoro-ai-colqwen3-embed-4b-awq` | Fingerprint model identity |
+| `MODEL_REVISION` | Supplied by Helm | Fingerprint immutable model revision; changed revisions require re-embedding |
 | `INDEXING_REVISION` | `1` | Invalidate caches after inference/weight changes |
 | `COLPALI_STORAGE_DPI` | 500 | Stored PDF resolution |
 | `COLPALI_EMBEDDING_DPI` | 150 | Embedding image resolution; never upscales |

@@ -26,6 +26,7 @@ async def test_indexer_and_image_retriever_exchange_the_projected_aks_token(
         "AZURE_AUTHORITY_HOST": "https://login.microsoftonline.com",
         "COLPALI_INFERENCE_ENDPOINT": "http://127.0.0.1:1",
         "QDRANT_ENDPOINT": "http://127.0.0.1:1",
+        "DATA_STORAGE_ACCOUNT_NAME": "example",
     }.items():
         monkeypatch.setenv(name, value)
     exchanges = []

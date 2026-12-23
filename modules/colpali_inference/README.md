@@ -10,6 +10,22 @@ Each StatefulSet pod has a model-downloader init container, a CPU shim on port
 8000, and a GPU vLLM sidecar on port 8001. The model is downloaded once to a PVC.
 The shim handles tokenization, image decoding, and pooling; vLLM owns the GPU.
 
+`MODEL_REVISION` must be a full 40-character Hugging Face commit SHA. The chart
+pins `309474f5f30f6d8631457680ec640557fe8ad573` for reproducible weights and
+processor data. The downloader skips checkpoint Python files, records
+both model ID and revision, replaces stale snapshots, and publishes its completion
+marker only after preparation succeeds. The shim verifies this identity before
+loading processor data. Shim and vLLM mount model files read-only and use offline
+Hub mode.
+
+vLLM uses its native ColQwen3 model/config and standard Qwen3VL processor, without
+remote-code trust. The CPU shim imports `ColQwen3Processor` from the pinned
+`colpali-engine` package, loading local tokenizer and image-processor data with
+`trust_remote_code=False`. Neither runtime loads Python from the checkpoint.
+The shim strips query whitespace and uses the processor's query helper to append
+ten active `<|endoftext|>` augmentation tokens. Its full image prompt and patch
+grid are checked against vLLM; pixel processing remains with vLLM.
+
 Images travel through shared `/shm` files, not base64 between containers. Files
 remain available until upstream reads finish; interrupted requests leave cleanup
 to the age-based janitor. Keep its age above the longest request timeout.
@@ -24,7 +40,7 @@ so disconnecting an HTTP caller does not release image-operation capacity.
 Python 3.14, vLLM **0.32.0+cu129**, PyTorch 2.13, and Transformers 5.19.
 The GPU image uses CUDA 12.9; the shim runs CPU operations. Dockerfiles and
 `uv.lock` pin the runtime. Verify the target GPU driver; image builds do not
-upgrade host drivers. Load only trusted checkpoint code and files: Accelerate's
+upgrade host drivers. Load only trusted checkpoint files: Accelerate's
 checkpoint-path advisory GHSA-4j2p-28q2-5m79 remains unresolved.
 OpenTelemetry API is constrained to 1.45.1 or later to fix excessive CPU use
 when parsing untrusted `tracestate` headers (GHSA-xcq7-p3pf-p88h).
@@ -48,6 +64,7 @@ not just a different `MODEL_ID`. Query and document embeddings must use the same
 | Helm value under `colpaliInference` | Environment variable | Default |
 |---|---|---|
 | `modelId` | `MODEL_ID` | Checkpoint above |
+| `modelRevision` | `MODEL_REVISION` in downloader, shim and indexer fingerprint | `309474f5f30f6d8631457680ec640557fe8ad573` |
 | `maxImagePixels` | `COLPALI_MAX_IMAGE_PIXELS` | 4,194,304 |
 | `vllm.maxModelLen` | `VLLM_MAX_MODEL_LEN` | 3,072 |
 | `vllm.gpuMemoryUtilization` | `VLLM_GPU_MEMORY_UTILIZATION` | 0.75 |

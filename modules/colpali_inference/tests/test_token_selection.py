@@ -13,8 +13,9 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import torch
 from colpali_engine.compression.token_pooling import HierarchicalTokenPooler
+from colpali_engine.models import ColQwen3Processor
 from PIL import Image
-from transformers import AutoProcessor, Qwen2VLImageProcessorFast
+from transformers import Qwen2VLImageProcessorFast
 
 from colpali_inference.inference import ColPaliInference
 from colpali_inference.models import EmbedRequest
@@ -42,8 +43,7 @@ def image_inference():
     inference.processor = SimpleNamespace(
         image_token_id=99,
         image_token="<image>",
-        visual_prompt_prefix="<start><image>Describe the image.",
-        visual_prompt_suffix="<end>",
+        visual_prompt_prefix="<start><image>Describe the image.<end>",
         tokenizer=SimpleNamespace(
             encode=Mock(return_value=[1] * 4 + [99] * 9 + [2] * 3)
         ),
@@ -62,7 +62,7 @@ def text_inference():
     inference = ColPaliInference(vllm_client=client)
     inference.is_initialized = True
     inference.processor = SimpleNamespace(
-        process_texts=Mock(
+        process_queries=Mock(
             return_value={
                 "input_ids": torch.tensor([[1, 2], [3, 4]]),
                 "attention_mask": torch.ones(2, 2),
@@ -180,7 +180,7 @@ class TokenSelectionTests(unittest.IsolatedAsyncioTestCase):
                 mask = (
                     [0] * 2 + [1] * 12 if padding_side == "left" else [1] * 12 + [0] * 2
                 )
-                inference.processor.process_texts.return_value = {
+                inference.processor.process_queries.return_value = {
                     "input_ids": torch.tensor([padded, other]),
                     "attention_mask": torch.tensor([mask, [1] * 14]),
                 }
@@ -191,7 +191,7 @@ class TokenSelectionTests(unittest.IsolatedAsyncioTestCase):
                 response = await inference.generate_embeddings(
                     EmbedRequest(texts=["short", "longer query"])
                 )
-                inference.processor.process_texts.assert_called_once_with(
+                inference.processor.process_queries.assert_called_once_with(
                     ["short", "longer query"]
                 )
                 client.embed_token_ids.assert_awaited_once_with(
@@ -213,7 +213,7 @@ class TokenSelectionTests(unittest.IsolatedAsyncioTestCase):
         for failure in ("shape", "value", "empty", "batch", "rank"):
             with self.subTest(failure=failure):
                 inference, client = text_inference()
-                batch = inference.processor.process_texts.return_value
+                batch = inference.processor.process_queries.return_value
                 if failure == "shape":
                     batch["attention_mask"] = torch.ones(2, 3)
                 elif failure == "value":
@@ -236,15 +236,18 @@ class TokenSelectionTests(unittest.IsolatedAsyncioTestCase):
 )
 class CheckpointQueryTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_checkpoint_keeps_query_augmentation_without_batch_padding(self):
-        processor = AutoProcessor.from_pretrained(
+        processor = ColQwen3Processor.from_pretrained(
             os.environ["TEST_PROCESSOR_PATH"],
             local_files_only=True,
-            trust_remote_code=True,
+            trust_remote_code=False,
         )
         queries = ["short", "a much longer retrieval query about document indexing"]
         expected = []
         for query in queries:
-            batch = processor.process_texts([query])
+            batch = processor.tokenizer(
+                [query.strip() + processor.tokenizer.pad_token * 10],
+                return_tensors="pt",
+            )
             expected.append(
                 batch["input_ids"][0][batch["attention_mask"][0].bool()].tolist()
             )
@@ -319,7 +322,7 @@ class TokenizerConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(finished.is_set(), "Tokenizer calls overlapped")
             return result
 
-        inference.processor.process_texts = Mock(
+        inference.processor.process_queries = Mock(
             side_effect=lambda texts: tokenize("text", batch)
         )
         image_ids = client.tokenize_chat_image.return_value

@@ -17,8 +17,9 @@ import base64
 import logging
 import math
 import os
+import re
 from typing import Dict, List, Optional
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urlsplit
 
 import aiohttp
 from azure.identity.aio import DefaultAzureCredential
@@ -63,6 +64,13 @@ class DocumentRetriever:
         No authentication required for in-cluster service-to-service communication.
         """
         self.fetch_images = fetch_images
+        storage_account = os.getenv("DATA_STORAGE_ACCOUNT_NAME", "")
+        if fetch_images and not re.fullmatch(r"[a-z0-9]{3,24}", storage_account):
+            raise ValueError(
+                "DATA_STORAGE_ACCOUNT_NAME must be a valid Azure storage account "
+                "name when image fetching is enabled"
+            )
+        self.blob_account_url = f"https://{storage_account}.blob.core.windows.net"
 
         # ColQwen inference endpoint (Kubernetes service)
         self.endpoint_url = os.getenv("COLPALI_INFERENCE_ENDPOINT")
@@ -131,21 +139,29 @@ class DocumentRetriever:
             Base64 encoded image string, or None if fetch fails
         """
         try:
-            # Parse the blob URL to extract account name, container, and blob name
-            parsed_url = urlparse(image_url)
-            # URL format: https://<account>.blob.core.windows.net/<container>/<blob>
-            path_parts = parsed_url.path.lstrip("/").split("/", 1)
-            if len(path_parts) != 2:
-                logging.error("Invalid blob URL format: %s", image_url)
+            parsed_url = urlsplit(image_url)
+            expected_host = urlsplit(self.blob_account_url).netloc
+            if (
+                parsed_url.scheme != "https"
+                or parsed_url.netloc.lower() != expected_host
+                or parsed_url.query
+                or parsed_url.fragment
+            ):
+                logging.warning(
+                    "Rejected page image URL outside configured storage origin"
+                )
                 return None
 
-            container_name, blob_name = (unquote(part) for part in path_parts)
-            account_url = f"{parsed_url.scheme}://{parsed_url.netloc}"
+            container_name, separator, blob_name = parsed_url.path[1:].partition("/")
+            if not separator or not container_name or not blob_name:
+                logging.warning("Rejected page image URL without a container and blob")
+                return None
+            container_name, blob_name = unquote(container_name), unquote(blob_name)
 
             # Initialize blob service client on first use
             if self.blob_service_client is None:
                 self.blob_service_client = BlobServiceClient(
-                    account_url=account_url, credential=self.credential
+                    account_url=self.blob_account_url, credential=self.credential
                 )
 
             # Get blob client and download
